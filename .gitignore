@@ -1,0 +1,12 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfplan
+override.tf
+override.tf.json
+*_override.tf
+.terraform.tfstate.lock.info
+# Keep the lock file committed
+!.terraform.lock.hcl

@@ -1,0 +1,28 @@
+# Defaults only. Terraform overrides these (see modules/clickhouse/main.tf).
+storageClassName: gp3
+azs: []                       # e.g. [ap-south-1a, ap-south-1b, ap-south-1c]
+
+keeper:
+  name: clickhouse-keeper
+  replicas: 3
+  version: ""
+  volumeSize: 10Gi
+  resources:
+    requests: { cpu: 250m, memory: 1Gi }
+    limits: { memory: 1Gi }
+
+clickhouse:
+  name: clickhouse
+  clusterName: main
+  version: ""
+  shards: 5
+  replicasPerShard: 2
+  dataVolumeSize: 100Gi
+  adminPasswordSha256: ""
+  allowedClientCidrs: []
+  resources:
+    requests: { cpu: 1500m, memory: 12Gi }
+    limits: { memory: 12Gi }
+
+# Changes whenever a chart file changes, so Terraform notices template edits.
+chartChecksum: ""

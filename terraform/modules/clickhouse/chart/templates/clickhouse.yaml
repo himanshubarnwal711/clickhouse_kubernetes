@@ -1,0 +1,97 @@
+apiVersion: clickhouse.altinity.com/v1
+kind: ClickHouseInstallation
+metadata:
+  name: {{ .Values.clickhouse.name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  defaults:
+    templates:
+      dataVolumeClaimTemplate: data
+      serviceTemplate: nlb
+  configuration:
+    zookeeper:
+      nodes:
+        - host: keeper-{{ .Values.keeper.name }}.{{ .Release.Namespace }}.svc.cluster.local
+          port: 2181
+    users:
+      admin/password_sha256_hex: {{ .Values.clickhouse.adminPasswordSha256 | quote }}
+      admin/networks/ip:
+        {{- toYaml .Values.clickhouse.allowedClientCidrs | nindent 8 }}
+      admin/profile: default
+      admin/quota: default
+      admin/access_management: 1
+    settings:
+      max_server_memory_usage_to_ram_ratio: 0.8
+    clusters:
+      - name: {{ .Values.clickhouse.clusterName }}
+        layout:
+          shards:
+          {{- range $s := until (int .Values.clickhouse.shards) }}
+            - name: {{ $s | quote }}
+              replicas:
+              {{- range $r := until (int $.Values.clickhouse.replicasPerShard) }}
+                # Rotate zones so replicas of one shard sit in different AZs
+                # and pods stay evenly spread across the 3 AZs.
+                - name: {{ $r | quote }}
+                  templates:
+                    podTemplate: zone-{{ index $.Values.azs (mod (add $s $r) (len $.Values.azs)) }}
+              {{- end }}
+          {{- end }}
+  templates:
+    podTemplates:
+    {{- range $az := .Values.azs }}
+      - name: zone-{{ $az }}
+        metadata:
+          labels:
+            app.kubernetes.io/component: clickhouse
+          annotations:
+            cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
+        podDistribution:
+          - type: ShardAntiAffinity   # replicas of one shard never share a node
+        spec:
+          nodeSelector:
+            role: clickhouse
+            topology.kubernetes.io/zone: {{ $az }}
+          tolerations:
+            - key: dedicated
+              operator: Equal
+              value: clickhouse
+              effect: NoSchedule
+          containers:
+            - name: clickhouse
+              image: clickhouse/clickhouse-server:{{ $.Values.clickhouse.version }}
+              resources:
+                {{- toYaml $.Values.clickhouse.resources | nindent 16 }}
+    {{- end }}
+    volumeClaimTemplates:
+      - name: data
+        reclaimPolicy: Retain
+        spec:
+          storageClassName: {{ .Values.storageClassName }}
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: {{ .Values.clickhouse.dataVolumeSize }}
+    serviceTemplates:
+      - name: nlb
+        generateName: "{chi}-nlb"
+        metadata:
+          annotations:
+            service.beta.kubernetes.io/aws-load-balancer-type: external
+            service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
+            service.beta.kubernetes.io/aws-load-balancer-scheme: internal
+            service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+            service.beta.kubernetes.io/aws-load-balancer-healthcheck-protocol: http
+            service.beta.kubernetes.io/aws-load-balancer-healthcheck-port: "8123"
+            service.beta.kubernetes.io/aws-load-balancer-healthcheck-path: /ping
+        spec:
+          type: LoadBalancer
+          loadBalancerSourceRanges:
+            {{- toYaml .Values.clickhouse.allowedClientCidrs | nindent 12 }}
+          ports:
+            - name: http
+              port: 8123
+              targetPort: 8123
+            - name: tcp
+              port: 9000
+              targetPort: 9000

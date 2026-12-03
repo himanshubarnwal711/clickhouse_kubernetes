@@ -1,0 +1,6 @@
+apiVersion: v2
+name: clickhouse-cluster
+description: ClickHouse cluster and Keeper ensemble managed by the Altinity operator
+type: application
+version: 0.1.0
+appVersion: "0"

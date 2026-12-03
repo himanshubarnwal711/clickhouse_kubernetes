@@ -1,0 +1,48 @@
+apiVersion: clickhouse-keeper.altinity.com/v1
+kind: ClickHouseKeeperInstallation
+metadata:
+  name: {{ .Values.keeper.name }}
+  namespace: {{ .Release.Namespace }}
+spec:
+  defaults:
+    templates:
+      podTemplate: keeper-pod
+      dataVolumeClaimTemplate: keeper-data
+  configuration:
+    clusters:
+      - name: keeper
+        layout:
+          replicasCount: {{ .Values.keeper.replicas }}
+  templates:
+    podTemplates:
+      - name: keeper-pod
+        metadata:
+          labels:
+            app.kubernetes.io/component: keeper
+          annotations:
+            cluster-autoscaler.kubernetes.io/safe-to-evict: "false"
+        spec:
+          nodeSelector:
+            role: system
+          # One Keeper per AZ so losing a zone or a pod keeps quorum (2 of 3).
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: topology.kubernetes.io/zone
+              whenUnsatisfiable: DoNotSchedule
+              labelSelector:
+                matchLabels:
+                  app.kubernetes.io/component: keeper
+          containers:
+            - name: clickhouse-keeper
+              image: clickhouse/clickhouse-keeper:{{ .Values.keeper.version }}
+              resources:
+                {{- toYaml .Values.keeper.resources | nindent 16 }}
+    volumeClaimTemplates:
+      - name: keeper-data
+        reclaimPolicy: Retain
+        spec:
+          storageClassName: {{ .Values.storageClassName }}
+          accessModes: [ReadWriteOnce]
+          resources:
+            requests:
+              storage: {{ .Values.keeper.volumeSize }}
